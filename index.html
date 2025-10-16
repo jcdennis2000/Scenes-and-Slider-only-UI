@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Scene Editor</h1>
+
+<label for="sceneName">Scene Name:</label>
+<input type="text" id="sceneName" placeholder="Enter scene name"><br><br>
+
+<div>
+  <label>Slider A:</label>
+  <input type="range" min="0" max="100" value="50" id="sliderA">
+  <input type="number" id="valA" min="0" max="100" value="50"><br><br>
+
+  <label>Slider B:</label>
+  <input type="range" min="0" max="100" value="50" id="sliderB">
+  <input type="number" id="valB" min="0" max="100" value="50"><br><br>
+
+  <label>Slider C:</label>
+  <input type="range" min="0" max="100" value="50" id="sliderC">
+  <input type="number" id="valC" min="0" max="100" value="50"><br><br>
+</div>
+
+<label>
+  <input type="checkbox" id="liveUpdate"> Live Update
+</label>
+<br><br>
+<button id="saveBtn">Save Scene</button>
+
+<script>
+let currentSceneId = null;
+let liveUpdate = false;
+
+function bindSlider(sliderId, inputId) {
+  const slider = document.getElementById(sliderId);
+  const input = document.getElementById(inputId);
+  slider.addEventListener('input', () => {
+    input.value = slider.value;
+    if (liveUpdate) sendLiveUpdate();
+  });
+  input.addEventListener('input', () => {
+    slider.value = input.value;
+    if (liveUpdate) sendLiveUpdate();
+  });
+}
+
+bindSlider("sliderA", "valA");
+bindSlider("sliderB", "valB");
+bindSlider("sliderC", "valC");
+
+function getSliderValues() {
+  return [
+    parseInt(document.getElementById("sliderA").value),
+    parseInt(document.getElementById("sliderB").value),
+    parseInt(document.getElementById("sliderC").value)
+  ];
+}
+
+async function sendLiveUpdate() {
+  const values = getSliderValues();
+  await fetch('/api/live_update', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({values})
+  });
+}
+
+document.getElementById('liveUpdate').addEventListener('change', (e) => {
+  liveUpdate = e.target.checked;
+  localStorage.setItem('liveUpdate', liveUpdate);
+  if (liveUpdate) sendLiveUpdate();
+});
+
+liveUpdate = localStorage.getItem('liveUpdate') === 'true';
+document.getElementById('liveUpdate').checked = liveUpdate;
+
+async function loadScenes() {
+  const res = await fetch('/api/scenes');
+  const scenes = await res.json();
+  const list = document.getElementById('sceneList');
+  list.innerHTML = '';
+  scenes.forEach(scene => {
+    const li = document.createElement('li');
+    li.className = 'scene-item';
+    li.innerHTML = `
+      <span>${scene.name}</span>
+      <div>
+        <button onclick="loadScene('${scene.id}')">🡲</button>
+        <button onclick="deleteScene('${scene.id}')">🗑</button>
+      </div>`;
+    list.appendChild(li);
+  });
+}
+
+async function saveScene() {
+  const name = document.getElementById('sceneName').value;
+  const values = getSliderValues();
+  const res = await fetch('/api/scenes', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({id: currentSceneId, name, values})
+  });
+  const data = await res.json();
+  if (data.status === 'ok') {
+    loadScenes();
+    currentSceneId = data.scene.id;
+    if (liveUpdate) sendLiveUpdate();
+  }
+}
+
+async function deleteScene(id) {
+  await fetch(`/api/scenes/${id}`, {method: 'DELETE'});
+  loadScenes();
+}
+
+async function loadScene(id) {
+  const res = await fetch('/api/scenes');
+  const scenes = await res.json();
+  const scene = scenes.find(s => s.id === id);
+  if (!scene) return;
+  currentSceneId = id;
+  document.getElementById('sceneName').value = scene.name;
+  document.getElementById('sliderA').value = scene.values[0];
+  document.getElementById('valA').value = scene.values[0];
+  document.getElementById('sliderB').value = scene.values[1];
+  document.getElementById('valB').value = scene.values[1];
+  document.getElementById('sliderC').value = scene.values[2];
+  document.getElementById('valC').value = scene.values[2];
+  if (liveUpdate) sendLiveUpdate();
+}
+
+document.getElementById('saveBtn').addEventListener('click', saveScene);
+document.getElementById('newSceneBtn').addEventListener('click', () => {
+  currentSceneId = null;
+  document.getElementById('sceneName').value = '';
+  ['A','B','C'].forEach(x => {
+    document.getElementById('slider'+x).value = 50;
+    document.getElementById('val'+x).value = 50;
+  });
+});
+
+loadScenes();
+</script>
+{% endblock %}
